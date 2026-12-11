@@ -446,6 +446,13 @@ Password: xxxxxxxxxxxxxxxxxxxxxxxx
 200
 ```
 
+GitLab 登录页（中文界面，v16 新版 UI）：
+
+![GitLab 登录页](images/image-07-gitlab-login.png)
+
+> 若外网访问不通但本机 `curl 127.0.0.1` 返回 200，多半是 firewalld 拦了 80。生产环境应放行端口；实验环境也可以直接用 SSH 隧道绕开，不必改防火墙：
+> `ssh -N -L 18080:127.0.0.1:80 root@192.168.44.24`，然后浏览器访问 `http://127.0.0.1:18080`。
+
 ## **3.3 Jenkins服务器（192.168.44.23）部署**
 
 ### **3.3.1 拉取Jenkins镜像并启动容器**
@@ -482,6 +489,8 @@ Password: xxxxxxxxxxxxxxxxxxxxxxxx
 | `-u root` | 以 root 运行，避免 socket 权限问题 | 报 `permission denied while trying to connect` |
 
 浏览器访问 `http://192.168.44.23:8080`，粘贴初始密码 → 选择「安装推荐的插件」→ 创建管理员账号。插件与工具配置在第 6.1 节。
+
+![Jenkins 登录页](images/image-08-jenkins-login.png)
 
 ## **3.4 Harbor服务器（192.168.44.30）部署**
 
@@ -573,6 +582,12 @@ Login Succeeded
 ```
 
 能 push 成功，说明 `insecure-registries` 配置正确、账号权限正常。
+
+Harbor 登录页（v2.8 新版 UI，默认启用 HTTPS，自签证书浏览器会提示风险）：
+
+![Harbor 登录页](images/image-09-harbor-login.png)
+
+> Harbor 默认把 80 端口的请求 308 跳到 443，所以 `curl http://192.168.44.30` 会看到重定向。用 `curl -k https://192.168.44.30` 或浏览器接受证书后才能访问，这是设计如此，不是配置错了。
 
 ## **3.5 K8s集群验证（复用已有环境，无需重新搭建）**
 
