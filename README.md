@@ -18,7 +18,7 @@ git clone https://gitee.com/moshen_moshen/jeepay-cicd-sop.git
 ```
 .
 ├── docs/
-│   └── Jeepay-CICD-SOP.md      # 主文档：架构 → 初始化 → CI/CD → 双路线部署 → 生产加固 → 排障
+│   └── Jeepay-CICD-SOP.md      # 主文档：2500 行 12 章完整操作日志（架构 → 环境初始化 → 组件部署 → 本地验证 → GitLab → Jenkins → Docker/K8s 双部署 → 高可用 → 可观测性 → 混沌工程 → 运维规范 → 排障手册）
 ├── ci/
 │   └── Jenkinsfile             # 构建/扫描/推送/部署/冒烟/自动回滚
 ├── .gitlab-ci.yml              # 与 Jenkinsfile 等价的 GitLab CI 版本
@@ -107,3 +107,20 @@ Grafana `:30300`（账号密码由 Secret 注入，首次登录必须修改）�
 3. **K8s 的 NodePort 别用 127.0.0.1 测。** kube-proxy 是 ipvs 模式，VIP 只绑节点真实 IP。
 
 详细步骤、参数含义、报错原文见 [docs/Jeepay-CICD-SOP.md](docs/Jeepay-CICD-SOP.md)。
+
+## 文档目录
+
+| 章节 | 内容 |
+| --- | --- |
+| 1 | 部署架构与环境规划（节点表 / 技术栈 / 端口 / 流程） |
+| 2 | 前置环境初始化（防火墙 SELinux 时间 / Docker / swap 内核参数 / 磁盘） |
+| 3 | 核心组件部署（Docker Agent / GitLab / Jenkins / Harbor / K8s 验证） |
+| 4 | 本地 jeepay 代码验证（JDK17 Maven Node MySQL Redis MQ / 编译 / 功能验证） |
+| 5 | GitLab 代码托管与分支管理（分支规范 / 保护分支 / Webhook） |
+| 6 | Jenkins CI/CD 流水线（插件 / 工具 / 凭据 / Agent / Jenkinsfile 全文 / 运行验证） |
+| 7 | 容器化部署（Docker Compose 单机 + K8s 中间件与业务服务） |
+| 8 | 效果展示（访问入口 / 资源现状 / 功能清单 / 表结构） |
+| 9 | 生产级高可用（副本打散 / PDB / HPA / 优雅停机 / MySQL 主从 / Redis 哨兵 / DLedger / VIP） |
+| 10 | 全链路可观测性（三层指标 / 日志方案 / 三级告警 / Prometheus+Grafana 接入） |
+| 11 | 混沌工程与故障演练（8 个场景 / 标准化流程 / 验收标准） |
+| 12 | 生产运维管理规范（变更 / 容量 / 灾备 / 安全加固 / 排障手册） |
