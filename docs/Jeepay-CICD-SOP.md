@@ -849,7 +849,13 @@ D:\project\jeepay-ui\jeepay-ui-manager> npm run dev
 | 收银台 | http://localhost:8082 | 能打开支付页面，需带商户参数 |
 | 数据库 | `SELECT COUNT(*) FROM t_sys_user` | 至少 1 条超管记录 |
 
-> 商户系统登不进去不是 bug。`init.sql` 里只插了运营平台的超管，商户账号必须在运营平台「商户管理 → 新增商户」里创建，创建时的初始密码规则是 `jeepay666`。
+| 商户系统登不进去不是 bug。`init.sql` 里只插了运营平台的超管，商户账号必须在运营平台「商户管理 → 新增商户」里创建，创建时的初始密码规则是 `jeepay666`。
+
+运营平台登录页与实际登录后的首页：
+
+![运营平台登录页](images/image-01-manager-login.png)
+
+![运营平台首页](images/image-02-manager-home.png)
 
 ---
 
@@ -1833,6 +1839,14 @@ store-rocketmq-broker-0   Bound    pvc-...  5Gi        RWO            local-path
 
 **为什么不能用 `127.0.0.1` 测 NodePort**：本集群 kube-proxy 是 ipvs 模式，NodePort 的虚拟服务只绑在节点真实 IP 上，`ipvsadm -Ln` 里能看到 `TCP 172.17.0.1:30226` 这种记录，但 `curl 127.0.0.1:30226` 永远返回 000。这一步踩过，白排查了 20 分钟。
 
+K8s 部署完成后打开运营平台，首页数据正常渲染，说明前端 nginx → 后端 manager → MySQL/RocketMQ 整条链路都通了：
+
+![K8s 部署后的运营平台首页](images/image-02-manager-home.png)
+
+商户系统登录页（账号需在运营平台创建，默认密码 `jeepay666`）：
+
+![商户系统登录页](images/image-04-merchant-login.png)
+
 ---
 
 # **8. 效果展示**
@@ -1882,6 +1896,10 @@ k8s-node2    878m         43%      2653Mi          75%
 | 5 | 订单查询 | 运营平台 → 订单管理 | 列表可查，分页正常 |
 | 6 | 数据库落库 | `select count(*) from t_mch_info` | 与页面数据一致 |
 | 7 | 消息队列 | `docker logs jeepay-rocketmq-broker \| tail` | 有 topic 注册记录 |
+
+商户管理下的应用列表页（可新建应用、查看 AppId）：
+
+![商户管理-应用列表](images/image-03-manager-apps.png)
 
 ## **8.4 数据库表结构速览（23 张）**
 
@@ -2303,6 +2321,14 @@ k8s-master   983m         24%      3838Mi          50%
 **（5）看板内容**
 
 预置「Jeepay 集群总览」7 个面板：节点 CPU 使用率、节点内存使用率、运行中 Pod 数、jeepay 命名空间 Pod 总数、容器重启次数、节点磁盘可用、节点网络流入。
+
+实际看板效果（三个节点的 CPU/内存曲线、Pod 计数、重启次数、磁盘与网络）：
+
+![Grafana 集群总览看板](images/image-05-grafana.png)
+
+Prometheus 的 Targets 页面，5 个采集目标全部 UP（kube-state-metrics 1/1、node-exporter 3/3、prometheus 1/1）：
+
+![Prometheus 采集目标](images/image-06-prometheus.png)
 
 ---
 

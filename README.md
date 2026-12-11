@@ -24,6 +24,7 @@ git clone https://gitee.com/moshen_moshen/jeepay-cicd-sop.git
 ├── .gitlab-ci.yml              # 与 Jenkinsfile 等价的 GitLab CI 版本
 ├── docker/
 │   └── Dockerfile.hardened     # 非 root 运行的生产加固镜像示例
+├── images/                     # 文档截图（运营平台、Grafana、Prometheus）
 ├── scripts/
 │   ├── build-images.sh         # 统一镜像构建入口
 │   ├── push-images.sh          # 推送 Harbor
