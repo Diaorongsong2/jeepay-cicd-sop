@@ -1,5 +1,14 @@
 # Jeepay 聚合支付平台 · 全流程部署与 CI/CD
 
+> GitHub：https://github.com/Diaorongsong2/jeepay-cicd-sop
+> Gitee：https://gitee.com/moshen_moshen/jeepay-cicd-sop
+
+```bash
+# 克隆（两个平台内容一致，任选其一）
+git clone https://github.com/Diaorongsong2/jeepay-cicd-sop.git
+git clone https://gitee.com/moshen_moshen/jeepay-cicd-sop.git
+```
+
 一套可直接落地的 jeepay（3.2.0）部署方案，覆盖 **Docker Compose 单机部署** 与 **Kubernetes 集群部署** 两条路线，配套 Jenkins / GitLab CI 流水线。
 
 所有命令都在 Rocky Linux 9.4 + K8s 1.32.13 的实机上跑通过，文中每个报错都能在第 11 章找到原文和处理办法。
