@@ -2315,15 +2315,13 @@ k8s-master   983m         24%      3838Mi          50%
 [root@k8s-master ~]# kubectl apply -f k8s/monitoring/13-grafana.yaml
 ```
 
-**（3）验证采集目标全部 up**
+**（3）Grafana 登录**
 
-```bash
-[root@k8s-master ~]# kubectl -n monitoring exec deploy/prometheus -- \
-    wget -qO- "http://localhost:9090/api/v1/targets?state=active" | grep -o '"health":"[a-z]*"' | sort | uniq -c
-      5 "health":"up"
-```
+访问 `http://<节点IP>:30300`，账号密码由 Secret `grafana-admin` 注入（默认 admin / jeepay123，首次登录必须改）。
 
-**（4）Grafana 数据源自检（这一步最容易翻车）**
+![Grafana 登录页](../images/image-10-grafana-login.png)
+
+**（4）确认数据源（这一步最容易翻车）**
 
 ```bash
 [root@k8s-master ~]# curl -s -u admin:密码 http://192.168.44.25:30300/api/datasources | grep -E '"name"|"uid"'
@@ -2331,19 +2329,43 @@ k8s-master   983m         24%      3838Mi          50%
 "uid":"prometheus"
 ```
 
-> **必须显式给数据源写 `uid: prometheus`**。不写的话 Grafana 自动分配随机 uid，而看板 JSON 里写死的 `uid: prometheus` 对不上，所有面板显示 `datasource not found`——页面能打开，图表全空，很容易误判成采集没数据。
+进入 Connections → Data sources 应看到状态为绿的 Prometheus，且标记为 default：
 
-**（5）看板内容**
+![Grafana 数据源列表](../images/image-12-grafana-datasource.png)
+
+> **必须显式给数据源写 `uid: prometheus`**。不写的话 Grafana 自动分配随机 uid，而看板 JSON 里写死的 `uid: prometheus` 对不上，所有面板显示 `datasource not found`——页面能打开，图表全空，很容易误判成「采集没数据」。这个问题排查过一次就够了。
+
+点进数据源能看到 URL 指向 `http://prometheus.monitoring.svc.cluster.local:9090`，这就是集群内 DNS：
+
+![Grafana 数据源详情](../images/image-13-grafana-datasource-edit.png)
+
+**（5）看板入口**
+
+Grafana 首页的 Dashboards 里能看到「Jeepay」文件夹：
+
+![Grafana 首页](../images/image-11-grafana-home.png)
+
+**（6）看板内容**
 
 预置「Jeepay 集群总览」7 个面板：节点 CPU 使用率、节点内存使用率、运行中 Pod 数、jeepay 命名空间 Pod 总数、容器重启次数、节点磁盘可用、节点网络流入。
 
-实际看板效果（三个节点的 CPU/内存曲线、Pod 计数、重启次数、磁盘与网络）：
+下面是实际运行时的一次抓图，正好落在 21:20 那波故障上——可以看到曲线在 21:20 断档、21:25 恢复，右下角的「容器重启次数」在恢复瞬间集体跳起来。正常时段三条内存曲线应该是平的：
 
 ![Grafana 集群总览看板](../images/image-05-grafana.png)
 
-Prometheus 的 Targets 页面，5 个采集目标全部 UP（kube-state-metrics 1/1、node-exporter 3/3、prometheus 1/1）：
+**（7）Prometheus 侧验证**
+
+直接用 `up` 查询确认所有采集目标在线，返回值全为 1：
+
+![Prometheus 查询页](../images/image-14-prometheus-graph.png)
+
+Targets 页面，5 个采集目标全部 UP（kube-state-metrics 1/1、node-exporter 3/3、prometheus 1/1）：
 
 ![Prometheus 采集目标](../images/image-06-prometheus.png)
+
+运行时状态页可以看 TSDB 的存储情况（head series、chunk、内存占用），排查「指标太多把内存吃满」时用得上：
+
+![Prometheus 运行时状态](../images/image-15-prometheus-runtime.png)
 
 ---
 
