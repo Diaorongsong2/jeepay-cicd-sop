@@ -448,7 +448,7 @@ Password: xxxxxxxxxxxxxxxxxxxxxxxx
 
 GitLab 登录页（中文界面，v16 新版 UI）：
 
-![GitLab 登录页](images/image-07-gitlab-login.png)
+![GitLab 登录页](../images/image-07-gitlab-login.png)
 
 > 若外网访问不通但本机 `curl 127.0.0.1` 返回 200，多半是 firewalld 拦了 80。生产环境应放行端口；实验环境也可以直接用 SSH 隧道绕开，不必改防火墙：
 > `ssh -N -L 18080:127.0.0.1:80 root@192.168.44.24`，然后浏览器访问 `http://127.0.0.1:18080`。
@@ -490,7 +490,7 @@ GitLab 登录页（中文界面，v16 新版 UI）：
 
 浏览器访问 `http://192.168.44.23:8080`，粘贴初始密码 → 选择「安装推荐的插件」→ 创建管理员账号。插件与工具配置在第 6.1 节。
 
-![Jenkins 登录页](images/image-08-jenkins-login.png)
+![Jenkins 登录页](../images/image-08-jenkins-login.png)
 
 ## **3.4 Harbor服务器（192.168.44.30）部署**
 
@@ -585,7 +585,7 @@ Login Succeeded
 
 Harbor 登录页（v2.8 新版 UI，默认启用 HTTPS，自签证书浏览器会提示风险）：
 
-![Harbor 登录页](images/image-09-harbor-login.png)
+![Harbor 登录页](../images/image-09-harbor-login.png)
 
 > Harbor 默认把 80 端口的请求 308 跳到 443，所以 `curl http://192.168.44.30` 会看到重定向。用 `curl -k https://192.168.44.30` 或浏览器接受证书后才能访问，这是设计如此，不是配置错了。
 
@@ -868,9 +868,9 @@ D:\project\jeepay-ui\jeepay-ui-manager> npm run dev
 
 运营平台登录页与实际登录后的首页：
 
-![运营平台登录页](images/image-01-manager-login.png)
+![运营平台登录页](../images/image-01-manager-login.png)
 
-![运营平台首页](images/image-02-manager-home.png)
+![运营平台首页](../images/image-02-manager-home.png)
 
 ---
 
@@ -1856,11 +1856,11 @@ store-rocketmq-broker-0   Bound    pvc-...  5Gi        RWO            local-path
 
 K8s 部署完成后打开运营平台，首页数据正常渲染，说明前端 nginx → 后端 manager → MySQL/RocketMQ 整条链路都通了：
 
-![K8s 部署后的运营平台首页](images/image-02-manager-home.png)
+![K8s 部署后的运营平台首页](../images/image-02-manager-home.png)
 
 商户系统登录页（账号需在运营平台创建，默认密码 `jeepay666`）：
 
-![商户系统登录页](images/image-04-merchant-login.png)
+![商户系统登录页](../images/image-04-merchant-login.png)
 
 ---
 
@@ -1914,7 +1914,7 @@ k8s-node2    878m         43%      2653Mi          75%
 
 商户管理下的应用列表页（可新建应用、查看 AppId）：
 
-![商户管理-应用列表](images/image-03-manager-apps.png)
+![商户管理-应用列表](../images/image-03-manager-apps.png)
 
 ## **8.4 数据库表结构速览（23 张）**
 
@@ -2339,11 +2339,11 @@ k8s-master   983m         24%      3838Mi          50%
 
 实际看板效果（三个节点的 CPU/内存曲线、Pod 计数、重启次数、磁盘与网络）：
 
-![Grafana 集群总览看板](images/image-05-grafana.png)
+![Grafana 集群总览看板](../images/image-05-grafana.png)
 
 Prometheus 的 Targets 页面，5 个采集目标全部 UP（kube-state-metrics 1/1、node-exporter 3/3、prometheus 1/1）：
 
-![Prometheus 采集目标](images/image-06-prometheus.png)
+![Prometheus 采集目标](../images/image-06-prometheus.png)
 
 ---
 
