@@ -1,0 +1,26 @@
+# 生产加固版后端镜像：非 root 运行
+# 用法：替换 jeepay-*/Dockerfile 的 FROM 段，或在 CI 里 build --build-arg
+ARG BASE_IMAGE=eclipse-temurin:17-jre
+FROM ${BASE_IMAGE}
+
+LABEL maintainer="ops"
+
+ENV LANG=C.UTF-8 \
+    TZ=Asia/Shanghai \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+UseContainerSupport -Djava.security.egd=file:/dev/./urandom"
+
+# 创建固定 UID 的应用用户，避免 runAsNonRoot 依赖用户名解析
+RUN groupadd -g 10001 jeepay \
+ && useradd -u 10001 -g 10001 -m -s /sbin/nologin jeepay \
+ && mkdir -p /jeepayhomes/service/app /jeepayhomes/service/logs /jeepayhomes/service/uploads \
+ && chown -R 10001:10001 /jeepayhomes
+
+ARG JAR_FILE
+COPY --chown=10001:10001 ${JAR_FILE} /jeepayhomes/service/app/app.jar
+
+USER 10001:10001
+WORKDIR /jeepayhomes/service/app
+
+EXPOSE 9216 9217 9218
+
+ENTRYPOINT ["java","-jar","app.jar","--spring.config.additional-location=file:/jeepayhomes/service/app/application.yml"]

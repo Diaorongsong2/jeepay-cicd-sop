@@ -9,10 +9,12 @@
 ```
 .
 ├── docs/
-│   └── Jeepay-CICD-SOP.md      # 主文档：架构规划 → 环境初始化 → CI/CD → 双路线部署 → 排障
+│   └── Jeepay-CICD-SOP.md      # 主文档：架构 → 初始化 → CI/CD → 双路线部署 → 生产加固 → 排障
 ├── ci/
-│   └── Jenkinsfile             # 声明式流水线（构建/推送/部署/冒烟/自动回滚）
+│   └── Jenkinsfile             # 构建/扫描/推送/部署/冒烟/自动回滚
 ├── .gitlab-ci.yml              # 与 Jenkinsfile 等价的 GitLab CI 版本
+├── docker/
+│   └── Dockerfile.hardened     # 非 root 运行的生产加固镜像示例
 ├── scripts/
 │   ├── build-images.sh         # 统一镜像构建入口
 │   ├── push-images.sh          # 推送 Harbor
@@ -21,16 +23,19 @@
 │   └── load-images-to-nodes.sh # 无仓库时 docker save | ssh docker load
 └── k8s/
     ├── 00-namespace.yaml
-    ├── 01-secret.yaml
+    ├── 01-secret.example.yaml  # 密钥模板（真实值不提交，见 .gitignore）
     ├── 02-local-path.yaml      # 存储插件 + 默认 StorageClass
     ├── 03-mysql.yaml           # StatefulSet + PVC + init.sql 自动导入
     ├── 04-redis.yaml
     ├── 05-rocketmq.yaml        # namesrv + broker + broker.conf
-    ├── 06-apps.yaml            # 三个后端 Deployment
+    ├── 06-apps.yaml            # 三个后端 Deployment（含安全上下文）
     ├── 07-ui.yaml              # 三个前端 + NodePort
     ├── 08-deploy.sh            # 生成 ConfigMap 并按序 apply
     ├── 09-images.sh            # 镜像分发到节点
     ├── 14-ha.sh                # 多副本 + PDB + HPA
+    ├── 15-production.yaml      # 资源配额 / LimitRange / 网络策略 / 优先级
+    ├── 16-ingress.yaml         # Ingress + TLS（生产入口）
+    ├── 17-backup-cronjob.yaml  # MySQL 每日备份，保留 7 天
     └── monitoring/             # metrics-server / Prometheus / Grafana
 ```
 
@@ -68,6 +73,23 @@ kubectl apply -f k8s/monitoring/
 
 访问：`http://<节点IP>:30227`（运营）、`:30228`（商户）、`:30226`（收银台）；
 Grafana `:30300`（admin / jeepay123）、Prometheus `:30090`。
+
+## 生产环境加固
+
+仓库按生产标准组织，不是 demo：密钥不入库、资源有配额、网络有策略、数据有备份、镜像有扫描门禁。
+
+| 项 | 落地文件 | 说明 |
+| --- | --- | --- |
+| 密钥管理 | `k8s/01-secret.example.yaml` | 真实密码用 `kubectl create secret` 生成，`01-secret.yaml` 已被 gitignore |
+| 资源配额 | `k8s/15-production.yaml` | ResourceQuota + LimitRange + PriorityClass |
+| 网络策略 | `k8s/15-production.yaml` | 默认拒绝，逐条放行 DNS / 中间件 / 后端 / 前端 |
+| 容器安全 | `k8s/06-apps.yaml`、`07-ui.yaml` | 禁止提权、drop ALL capabilities、seccomp、不挂 SA token |
+| 非 root 运行 | `docker/Dockerfile.hardened` | UID 10001 构建，配合 `runAsNonRoot: true` |
+| 入口与 TLS | `k8s/16-ingress.yaml` | Ingress + 强制 HTTPS，替代 NodePort |
+| 数据备份 | `k8s/17-backup-cronjob.yaml` | 每日 03:00 全量备份，保留 7 天 |
+| 镜像扫描 | `ci/Jenkinsfile` | Trivy 扫 HIGH/CRITICAL，`--exit-code 1` 阻断发布 |
+
+详细清单与上线 Checklist 见主文档第 12 章。
 
 ## 三个容易被忽略的前提
 

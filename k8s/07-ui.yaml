@@ -29,10 +29,17 @@ spec:
       labels:
         app: ui-payment
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: ui-payment
           image: jeepay-ui-cashier:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           env:
             - name: BACKEND_HOST
               value: "payment:9216"
@@ -78,10 +85,17 @@ spec:
       labels:
         app: ui-manager
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: ui-manager
           image: jeepay-ui-manager:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           env:
             - name: BACKEND_HOST
               value: "manager:9217"
@@ -127,10 +141,17 @@ spec:
       labels:
         app: ui-merchant
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: ui-merchant
           image: jeepay-ui-merchant:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           env:
             - name: BACKEND_HOST
               value: "merchant:9218"

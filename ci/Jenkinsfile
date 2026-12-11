@@ -86,6 +86,23 @@ pipeline {
             }
         }
 
+        stage('Scan Images') {
+            // 生产门禁：HIGH/CRITICAL 漏洞直接中断流水线，不允许推送到仓库
+            when { expression { params.DEPLOY_ENV != 'none' } }
+            steps {
+                sh '''
+                    set -e
+                    command -v trivy >/dev/null 2>&1 || \
+                      curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+                    for m in $APP_LIST; do
+                      echo ">>> 扫描 jeepay-$m:$TAG"
+                      trivy image --severity HIGH,CRITICAL --ignore-unfixed \
+                        --exit-code 1 --no-progress $REGISTRY/jeepay-$m:$TAG
+                    done
+                '''
+            }
+        }
+
         stage('Push Images') {
             when { expression { params.DEPLOY_ENV != 'none' } }
             steps {

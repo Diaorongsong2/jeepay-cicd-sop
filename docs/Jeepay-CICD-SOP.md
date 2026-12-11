@@ -363,8 +363,8 @@ GitLab 项目 → Settings → Webhooks：
 ## **6.1 流水线设计**
 
 ```
-拉取代码 → 后端编译 → 前端构建 → 打 6 个镜像 → 推送 Harbor
-        → 更新 K8s 镜像 → 等待滚动完成 → 冒烟验证 → 失败自动回滚
+拉取代码 → 后端编译 → 前端构建 → 打 6 个镜像 → Trivy 扫描（门禁）
+        → 推送 Harbor → 更新 K8s 镜像 → 等待滚动完成 → 冒烟验证 → 失败自动回滚
 ```
 
 ## **6.2 完整 Jenkinsfile**
@@ -377,6 +377,7 @@ GitLab 项目 → Settings → Webhooks：
 | Build Backend | `mvn -B clean package -DskipTests` | 中止 |
 | Build Frontend | 三个 SPA 分别 `npm ci && npm run build` | 中止 |
 | Build Images | 并行构建 3 个后端 + 3 个前端镜像，两次打 tag（`build-<sha>` 与 `latest`） | 中止 |
+| **Scan Images** | Trivy 扫 HIGH/CRITICAL，`--exit-code 1` | **阻断，不推仓库** |
 | Push Images | 推送到 `harbor/jeepay/*` | 中止 |
 | Deploy | `kubectl set image` + `rollout status` | 触发回滚 |
 | Smoke Test | `curl` 三个前端入口，断言 200 | 触发回滚 |
@@ -464,7 +465,12 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9227/
 
 ```bash
 kubectl apply -f k8s/00-namespace.yaml
-kubectl apply -f k8s/01-secret.yaml       # 数据库账号密码
+
+# 密钥不要走 YAML 提交，直接由命令生成（详见 12.1）
+kubectl -n jeepay create secret generic jeepay-db \
+  --from-literal=MYSQL_ROOT_PASSWORD="$(openssl rand -base64 24)" \
+  --from-literal=MYSQL_USER=jeepay \
+  --from-literal=MYSQL_PASSWORD="$(openssl rand -base64 24)"
 ```
 
 ## **8.2 存储**
@@ -658,3 +664,157 @@ provisioning 时未指定 `uid`，与实际分配的随机 uid 不符。
 3. **国内环境不要依赖单一公共仓库**，`registry.k8s.io` 基本不可达，华为云 `swr.cn-north-4.myhuaweicloud.com/ddn-k8s/` 是目前最稳的中转。
 4. **Compose 到 K8s 不是逐行翻译**：启动顺序、健康检查方式、存储访问模式，三处都必须重新设计。
 5. **镜像 tag 用 commit 哈希**，`latest` 只做别名，否则回滚时无法定位版本。
+
+---
+
+# **12. 生产环境加固清单**
+
+前面 11 章是「能跑起来」，本章是「能上生产」。按此清单逐项核对，缺一项就在上线评审里被卡一项。
+
+## **12.1 密钥与凭证管理**
+
+**绝不允许**：把真实密码写进 YAML 提交到仓库。仓库里的 `k8s/01-secret.example.yaml` 只保留 `CHANGE_ME` 占位符，`k8s/01-secret.yaml` 已被 `.gitignore` 排除。
+
+**基础做法**（适合中小规模）：
+
+```bash
+kubectl -n jeepay create secret generic jeepay-db \
+  --from-literal=MYSQL_ROOT_PASSWORD="$(openssl rand -base64 24)" \
+  --from-literal=MYSQL_USER=jeepay \
+  --from-literal=MYSQL_PASSWORD="$(openssl rand -base64 24)"
+```
+
+**严格做法**（等保 / 审计要求）：
+
+| 要求 | 落地手段 |
+| --- | --- |
+| 密钥不落磁盘明文 | External Secrets Operator 从 Vault / KMS 拉取 |
+| Git 里可审计 | SealedSecrets，密钥密文随代码走 |
+| etcd 落盘加密 | `EncryptionConfiguration` + `--encryption-provider-config` |
+| 定期轮换 | 每季度轮换一次，轮换后 `kubectl rollout restart` |
+| 最小可见 | RBAC 限制 `get secrets` 只给 SRE 组，禁止给开发者 |
+
+## **12.2 资源配额与限制**
+
+`k8s/15-production.yaml` 已定义：
+
+- **ResourceQuota**：命名空间级上限（requests 6C/10Gi，limits 12C/20Gi，PVC 10 个），防止单个业务把整集群吃干
+- **LimitRange**：给没写 `resources` 的容器兜底（默认 100m/128Mi），避免出现 BestEffort Pod 被优先驱逐
+- **PriorityClass**：有状态服务 100000，节点资源紧张时优先驱逐无状态副本，而不是把 MySQL 干掉
+
+Java 服务的堆参数建议用 `JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"`，让 JVM 按容器 limit 自动算堆，不要写死 `-Xmx512m`——写死后改 limit 不生效，容器被杀时 JVM 还以为自己很宽裕。
+
+## **12.3 网络策略**
+
+`15-production.yaml` 里是「默认拒绝 + 逐条放行」四层：
+
+1. `default-deny-all`：命名空间内所有 Pod 的入站和出站全部拒绝
+2. `allow-dns`：**必须放行**，否则 Pod 解析不到 `mysql`/`redis`，全部起不来
+3. 中间件按调用方白名单放行：MySQL 3306 只给三个后端，Redis 6379 同理，RocketMQ 只给后端和 broker 互访
+4. 后端 9216-9218 只给三个前端和 `ingress-nginx` 命名空间
+
+> 上线前用 `kubectl run tmp --rm -it --image=busybox -- nc -zv mysql 3306` 做正反双向验证，别只看 YAML 写没写。
+
+## **12.4 容器安全上下文**
+
+`06-apps.yaml` / `07-ui.yaml` 中所有容器已加：
+
+```yaml
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+```
+
+同时 `automountServiceAccountToken: false`，业务 Pod 不需要访问 API Server，就不该拿到 token。
+
+**上游镜像是 root 运行的**，要真正做 `runAsNonRoot: true`，需要换构建方式——`docker/Dockerfile.hardened` 提供了一个非 root 版本（UID 10001），配合以下配置：
+
+```yaml
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  readOnlyRootFilesystem: true
+```
+
+注意 `readOnlyRootFilesystem: true` 需要把日志目录挂 emptyDir，否则应用写不了日志直接崩。
+
+## **12.5 入口与 TLS**
+
+生产不要用 NodePort（端口散落、无域名、无证书）。`16-ingress.yaml` 提供 Ingress + TLS 版本，三个子域分别对应运营/商户/收银台，`ssl-redirect: true` 强制跳转。
+
+前置依赖：ingress-nginx（或企业已有网关）+ cert-manager 自动签发，或由运维统一挂企业证书 Secret `jeepay-tls`。
+
+## **12.6 有状态服务的数据保护**
+
+`17-backup-cronjob.yaml`：每天 03:00 `mysqldump --single-transaction` 全量备份，gzip 压缩，保留 7 天。
+
+生产还需要补三件事：
+
+1. **异地副本**：备份文件同步到对象存储（OSS/S3/MinIO），本机盘坏了要有第二份
+2. **恢复演练**：每季度真恢复一次到测试库，验证备份可用。**没演练过的备份等于没有备份**
+3. **RocketMQ 与 Redis**：Redis 开 AOF（已配 `--appendonly yes`）；RocketMQ 的 commitlog 在 PVC 上，需按 `fileReservedTime` 评估容量
+
+## **12.7 发布策略与变更流程**
+
+| 策略 | 适用场景 | 代价 |
+| --- | --- | --- |
+| `Recreate`（当前） | 单副本 + RWO 本地盘 | 有秒级中断 |
+| `RollingUpdate` | 多副本 + 共享存储（RWX） | 需 `maxUnavailable: 0, maxSurge: 1` |
+| 蓝绿 | 支付类核心链路 | 双倍资源 |
+| 金丝雀 | 有灰度流量调度能力时 | 需网关或 Service Mesh 支持 |
+
+**变更流程**：需求 → 分支开发 → MR + Code Review → CI 构建与扫描 → 测试环境验证 → **变更评审（含回滚方案）** → 生产发布（低峰期）→ 观察 30 分钟 → 关闭变更单。紧急变更走 hotfix 分支，事后 24 小时内补评审。
+
+## **12.8 可观测性与告警阈值**
+
+| 指标 | 阈值 | 级别 | 处理 |
+| --- | --- | --- | --- |
+| 节点 CPU 使用率 | > 85% 持续 10min | P2 | 扩容或迁 Pod |
+| 节点内存使用率 | > 90% 持续 5min | P1 | 立即排查，防 OOM |
+| 节点磁盘可用 | < 15% | P1 | 清理日志 / 扩容 |
+| Pod 重启次数 | 5min 内 > 3 次 | P1 | 看 `logs --previous` |
+| Pod 未就绪副本 | 任一服务为 0 | P0 | 立即回滚 |
+| 接口 5xx 比例 | > 1% 持续 5min | P0 | 立即回滚 |
+| RocketMQ 堆积 | > 10000 条 | P2 | 检查消费者 |
+| 备份任务失败 | 任意一次 | P2 | 次日必须补齐 |
+
+已有的 Prometheus 指标可直接建告警规则；未接入 Alertmanager 前，先用 Grafana 的 Alert 面板顶着。
+
+## **12.9 镜像与供应链安全**
+
+- **禁止 `latest` 上生产**：tag 用 commit 短哈希，`latest` 仅作本地别名
+- **构建即扫描**：Jenkinsfile 的 `Scan Images` 阶段用 Trivy 扫 HIGH/CRITICAL，`--exit-code 1` 直接中断流水线
+- **镜像来源固定**：只允许从 Harbor 拉取，节点上禁止 `docker pull` 公网镜像
+- **`imagePullPolicy: Always`**：同名 tag 覆盖时也能拉到新镜像（当前模板用 `IfNotPresent` 是因为离线分发场景，接入 Harbor 后应改回 `Always`）
+
+## **12.10 集群侧基线**
+
+| 项 | 要求 |
+| --- | --- |
+| 控制面污点 | **保持 `NoSchedule`**，业务不上控制面（本文 9.1 移除污点仅为实验环境内存妥协） |
+| etcd | 3 节点起步，快照每日备份到外部存储 |
+| 审计日志 | 开启 apiserver audit，保留 90 天 |
+| RBAC | 按角色绑定，禁止 `cluster-admin` 给业务账号 |
+| 准入控制 | 开启 PodSecurity `restricted`（先 `warn` 观察再 `enforce`） |
+| 版本 | 跟随社区小版本，每年至少一次大版本升级演练 |
+
+## **12.11 上线前 Checklist**
+
+```
+[ ] 密钥来自 Secret，仓库里只有 CHANGE_ME
+[ ] 所有 Deployment 设置了 requests/limits
+[ ] 三个后端 POD 至少 2 副本且分布在不同节点
+[ ] PDB 已建，drain 演练不中断
+[ ] 网络策略已生效，越权访问被拒绝（实测）
+[ ] 镜像 tag 为版本号，不是 latest
+[ ] Trivy 扫描无 HIGH/CRITICAL
+[ ] Ingress + HTTPS 可用，HTTP 自动跳转
+[ ] 备份 CronJob 跑通，且做过一次恢复演练
+[ ] 监控面板有数据，告警规则已配置
+[ ] 回滚脚本可用，且演练过一次
+[ ] 变更单已评审，回滚方案已确认
+```

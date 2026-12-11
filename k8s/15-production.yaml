@@ -1,0 +1,184 @@
+# ============================================================
+# 生产环境加固：资源配额、默认限制、网络策略、优先级
+# 应用顺序：在命名空间创建之后、业务编排之前
+# ============================================================
+
+# 1) 命名空间级资源配额：防止单个业务把集群吃干
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: jeepay-quota
+  namespace: jeepay
+spec:
+  hard:
+    requests.cpu: "6"
+    requests.memory: 10Gi
+    limits.cpu: "12"
+    limits.memory: 20Gi
+    persistentvolumeclaims: "10"
+    count/deployments.apps: "10"
+    count/statefulsets.apps: "5"
+    count/services: "15"
+---
+# 2) 默认资源限制：没写 resources 的容器自动继承，避免 BestEffort Pod
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: jeepay-limits
+  namespace: jeepay
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 500m
+        memory: 512Mi
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      max:
+        cpu: "2"
+        memory: 2Gi
+---
+# 3) 有状态服务优先级更高，资源紧张时优先驱逐无状态副本
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: jeepay-stateful
+value: 100000
+globalDefault: false
+description: "jeepay 有状态服务（MySQL/Redis/RocketMQ），不可被无状态副本挤占"
+---
+# 4) 默认拒绝所有入站与出站（生产必须）
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: jeepay
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# 5) 放行 DNS：不放行这一条，所有 Pod 会因为解析不到 mysql/redis 而起不来
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: jeepay
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# 6) MySQL：只允许三个后端访问 3306
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-allow-apps
+  namespace: jeepay
+spec:
+  podSelector:
+    matchLabels:
+      app: mysql
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["manager", "merchant", "payment"]
+      ports:
+        - protocol: TCP
+          port: 3306
+---
+# 7) Redis：只允许三个后端访问 6379
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-allow-apps
+  namespace: jeepay
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["manager", "merchant", "payment"]
+      ports:
+        - protocol: TCP
+          port: 6379
+---
+# 8) RocketMQ：只允许后端与 broker 互相访问
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-allow-internal
+  namespace: jeepay
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["rocketmq-namesrv", "rocketmq-broker"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["manager", "merchant", "payment", "rocketmq-namesrv", "rocketmq-broker"]
+      ports:
+        - protocol: TCP
+          port: 9876
+        - protocol: TCP
+          port: 10909
+        - protocol: TCP
+          port: 10911
+        - protocol: TCP
+          port: 10912
+---
+# 9) 后端只接受前端与 Ingress 控制器的访问
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-allow-ui
+  namespace: jeepay
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["manager", "merchant", "payment"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["ui-manager", "ui-merchant", "ui-payment"]
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 9216
+        - protocol: TCP
+          port: 9217
+        - protocol: TCP
+          port: 9218

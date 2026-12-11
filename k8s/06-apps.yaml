@@ -29,10 +29,17 @@ spec:
       labels:
         app: payment
     spec:
+      automountServiceAccountToken: false
       initContainers:
         - name: wait-mysql
           image: mysql:8
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
           env:
             - name: MYSQL_ROOT_PASSWORD
@@ -42,6 +49,12 @@ spec:
         - name: payment
           image: jeepay-payment:3.2.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - name: http
               containerPort: 9216
@@ -103,10 +116,17 @@ spec:
       labels:
         app: manager
     spec:
+      automountServiceAccountToken: false
       initContainers:
         - name: wait-mysql
           image: mysql:8
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
           env:
             - name: MYSQL_ROOT_PASSWORD
@@ -116,6 +136,12 @@ spec:
         - name: manager
           image: jeepay-manager:3.2.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - name: http
               containerPort: 9217
@@ -177,10 +203,17 @@ spec:
       labels:
         app: merchant
     spec:
+      automountServiceAccountToken: false
       initContainers:
         - name: wait-mysql
           image: mysql:8
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
           env:
             - name: MYSQL_ROOT_PASSWORD
@@ -190,6 +223,12 @@ spec:
         - name: merchant
           image: jeepay-merchant:3.2.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - name: http
               containerPort: 9218

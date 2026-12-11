@@ -1,0 +1,53 @@
+# 生产入口：用 Ingress + TLS 取代 NodePort
+# 前置依赖：
+#   helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+#   helm install ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --create-namespace
+#   cert-manager（或用企业已有证书挂 Secret）
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jeepay-ingress
+  namespace: jeepay
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - mgr.jeepay.example.com
+        - mch.jeepay.example.com
+        - cashier.jeepay.example.com
+      secretName: jeepay-tls
+  rules:
+    - host: mgr.jeepay.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ui-manager
+                port:
+                  number: 80
+    - host: mch.jeepay.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ui-merchant
+                port:
+                  number: 80
+    - host: cashier.jeepay.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ui-payment
+                port:
+                  number: 80
