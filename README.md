@@ -54,7 +54,7 @@ bash scripts/build-images.sh latest
 cd docker && docker compose up -d && docker compose ps
 ```
 
-访问：运营平台 `:9227`、商户系统 `:9228`、收银台 `:9226`，账号 `jeepay` / `jeepay123`。
+访问：运营平台 `:9227`、商户系统 `:9228`、收银台 `:9226`。默认账号 `jeepay`，初始口令见官方文档——**部署后第一件事就是改掉它**。
 
 ### 二、Kubernetes
 
@@ -72,7 +72,7 @@ kubectl apply -f k8s/monitoring/
 ```
 
 访问：`http://<节点IP>:30227`（运营）、`:30228`（商户）、`:30226`（收银台）；
-Grafana `:30300`（admin / jeepay123）、Prometheus `:30090`。
+Grafana `:30300`（账号密码由 Secret 注入，首次登录必须修改）、Prometheus `:30090`。
 
 ## 生产环境加固
 

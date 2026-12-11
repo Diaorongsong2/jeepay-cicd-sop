@@ -321,7 +321,7 @@ npm run build     # 产物在 dist/
 
 启动 MySQL（导入 `docs/sql/init.sql` 与 `patch.sql`）、Redis、RocketMQ 后，在 IDEA 中启动三个 `*Application`，验证：
 
-- 运营平台 http://localhost:9227 → 账号 `jeepay` / 密码 `jeepay123`（超管）
+- 运营平台 http://localhost:9227 → 账号 `jeepay` / 密码 `jeepay123`（超管，**官方默认口令，上线前必须修改**）
 - 商户系统 http://localhost:9228 → 需先在运营平台创建商户用户，默认密码 `jeepay666`
 - 收银台 http://localhost:9226
 
@@ -449,7 +449,7 @@ docker compose ps
 
 ```bash
 docker compose ps                        # 10 个容器全部 healthy
-docker exec jeepay-mysql mysql -uroot -prootroot \
+docker exec jeepay-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" \
   -e "select count(*) from information_schema.tables where table_schema='jeepaydb';"
 # 期望 23
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9227/
@@ -570,7 +570,7 @@ kubectl apply -f k8s/monitoring/13-grafana.yaml
 | --- | --- | --- |
 | metrics-server | v0.7.2 | 供 `kubectl top` 与 HPA 使用 |
 | Prometheus | v2.54.1 | NodePort 30090，7 天保留 |
-| Grafana | 11.2.0 | NodePort 30300，admin / jeepay123 |
+| Grafana | 11.2.0 | NodePort 30300，账号密码由 Secret `grafana-admin` 注入，首次登录必须改 |
 | node-exporter | v1.8.2 | DaemonSet，hostNetwork，9100 |
 | kube-state-metrics | v2.13.0 | 集群对象状态 |
 
