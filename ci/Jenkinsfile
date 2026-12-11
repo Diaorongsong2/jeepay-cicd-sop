@@ -1,0 +1,180 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'BRANCH',      defaultValue: 'master',            description: '构建分支')
+        string(name: 'REGISTRY',    defaultValue: '192.168.44.30/jeepay', description: '镜像仓库前缀')
+        choice(name: 'DEPLOY_ENV',  choices: ['k8s', 'docker', 'none'], defaultValue: 'k8s', description: '部署目标')
+        booleanParam(name: 'SKIP_TESTS', defaultValue: true,           description: '跳过单元测试')
+    }
+
+    environment {
+        HARBOR_CRED   = credentials('harbor-cred')
+        KUBECONFIG    = credentials('kubeconfig')
+        NAMESPACE     = 'jeepay'
+        APP_LIST      = 'manager merchant payment'
+        UI_LIST       = 'manager merchant cashier'
+        // 用提交短哈希做镜像 tag，latest 只是别名
+        TAG           = "${env.GIT_COMMIT?.take(8) ?: 'local'}"
+    }
+
+    options {
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 40, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: "${params.BRANCH}",
+                    url: 'http://192.168.44.24/root/jeepay.git',
+                    credentialsId: 'gitlab-token'
+                script {
+                    env.TAG = sh(returnStdout: true, script: 'git rev-parse --short=8 HEAD').trim()
+                    echo "构建版本: ${env.TAG}"
+                }
+            }
+        }
+
+        stage('Build Backend') {
+            steps {
+                sh """
+                    mvn -B clean install -DskipTests=${params.SKIP_TESTS} -Dmaven.test.skip=${params.SKIP_TESTS}
+                """
+            }
+            post {
+                success {
+                    sh '''
+                        ls -lh jeepay-manager/target/jeepay-manager.jar \
+                               jeepay-merchant/target/jeepay-merchant.jar \
+                               jeepay-payment/target/jeepay-payment.jar
+                    '''
+                }
+            }
+        }
+
+        stage('Build Frontend') {
+            when { expression { params.DEPLOY_ENV != 'none' } }
+            steps {
+                dir('jeepay-ui') {
+                    sh '''
+                        for p in manager merchant cashier; do
+                          echo ">>> 构建 jeepay-ui-$p"
+                          ( cd jeepay-ui-$p && npm ci --registry=https://registry.npmmirror.com && npm run build )
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Build Images') {
+            when { expression { params.DEPLOY_ENV != 'none' } }
+            steps {
+                sh '''
+                    set -e
+                    for m in $APP_LIST; do
+                      docker build --build-arg BASE_IMAGE=eclipse-temurin:17-jre \
+                        -t $REGISTRY/jeepay-$m:$TAG -t $REGISTRY/jeepay-$m:latest ./jeepay-$m
+                    done
+                    for p in $UI_LIST; do
+                      docker build --build-arg PLATFORM=$p \
+                        -t $REGISTRY/jeepay-ui-$p:$TAG -t $REGISTRY/jeepay-ui-$p:latest ../jeepay-ui
+                    done
+                '''
+            }
+        }
+
+        stage('Push Images') {
+            when { expression { params.DEPLOY_ENV != 'none' } }
+            steps {
+                sh '''
+                    set -e
+                    echo "$HARBOR_CRED_PSW" | docker login 192.168.44.30 -u "$HARBOR_CRED_USR" --password-stdin
+                    for m in $APP_LIST; do
+                      docker push $REGISTRY/jeepay-$m:$TAG
+                      docker push $REGISTRY/jeepay-$m:latest
+                    done
+                    for p in $UI_LIST; do
+                      docker push $REGISTRY/jeepay-ui-$p:$TAG
+                      docker push $REGISTRY/jeepay-ui-$p:latest
+                    done
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            when { expression { params.DEPLOY_ENV == 'k8s' } }
+            steps {
+                sh '''
+                    set -e
+                    for m in $APP_LIST; do
+                      kubectl -n $NAMESPACE set image deploy/$m \
+                        $m=$REGISTRY/jeepay-$m:$TAG --record=false
+                    done
+                    for p in $UI_LIST; do
+                      kubectl -n $NAMESPACE set image deploy/ui-$p \
+                        $p=$REGISTRY/jeepay-ui-$p:$TAG --record=false
+                    done
+                    for m in $APP_LIST; do
+                      kubectl -n $NAMESPACE rollout status deploy/$m --timeout=240s
+                    done
+                '''
+            }
+        }
+
+        stage('Deploy (Docker Compose)') {
+            when { expression { params.DEPLOY_ENV == 'docker' } }
+            steps {
+                sh '''
+                    set -e
+                    cd docker
+                    TAG=$TAG REGISTRY=$REGISTRY docker compose pull || true
+                    TAG=$TAG REGISTRY=$REGISTRY docker compose up -d
+                    docker compose ps
+                '''
+            }
+        }
+
+        stage('Smoke Test') {
+            when { expression { params.DEPLOY_ENV != 'none' } }
+            steps {
+                script {
+                    def base = params.DEPLOY_ENV == 'k8s' ? 'http://192.168.44.26' : 'http://127.0.0.1'
+                    def ports = params.DEPLOY_ENV == 'k8s' ? [30226, 30227, 30228] : [9226, 9227, 9228]
+                    echo "探活地址: ${base}"
+                    for (p in ports) {
+                        def code = sh(returnStdout: true,
+                                      script: "curl -s -o /dev/null -w '%{http_code}' -m 10 ${base}:${p}/").trim()
+                        echo "端口 ${p} 返回 ${code}"
+                        if (code != '200') {
+                            error("冒烟失败：${base}:${p} 返回 ${code}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        failure {
+            echo '流水线失败，开始回滚'
+            sh '''
+                set +e
+                if [ "$DEPLOY_ENV" = "k8s" ]; then
+                  for m in $APP_LIST; do
+                    kubectl -n $NAMESPACE rollout undo deploy/$m
+                    kubectl -n $NAMESPACE rollout status deploy/$m --timeout=180s
+                  done
+                fi
+            '''
+        }
+        success {
+            echo "版本 ${env.TAG} 发布成功"
+        }
+        always {
+            cleanWs()
+        }
+    }
+}

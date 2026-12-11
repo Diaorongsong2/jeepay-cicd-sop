@@ -1,0 +1,190 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin
+  namespace: monitoring
+type: Opaque
+stringData:
+  admin-user: admin
+  admin-password: "jeepay123"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasource
+  namespace: monitoring
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus.monitoring.svc.cluster.local:9090
+        isDefault: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  namespace: monitoring
+data:
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        folder: "Jeepay"
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-jeepay
+  namespace: monitoring
+data:
+  jeepay-overview.json: |
+    {
+      "uid": "jeepay-overview",
+      "title": "Jeepay 集群总览",
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": {"from": "now-30m", "to": "now"},
+      "panels": [
+        {
+          "id": 1, "type": "timeseries", "title": "节点 CPU 使用率 (%)",
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100}, "overrides": []},
+          "targets": [{"refId": "A", "legendFormat": "{{instance}}",
+            "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)"}]
+        },
+        {
+          "id": 2, "type": "timeseries", "title": "节点内存使用率 (%)",
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100}, "overrides": []},
+          "targets": [{"refId": "A", "legendFormat": "{{instance}}",
+            "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100"}]
+        },
+        {
+          "id": 3, "type": "stat", "title": "运行中的 Pod 数",
+          "gridPos": {"h": 6, "w": 6, "x": 0, "y": 8},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "count(kube_pod_status_phase{phase=\"Running\"} == 1)"}]
+        },
+        {
+          "id": 4, "type": "stat", "title": "jeepay 命名空间 Pod 总数",
+          "gridPos": {"h": 6, "w": 6, "x": 6, "y": 8},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "count(kube_pod_info{namespace=\"jeepay\"})"}]
+        },
+        {
+          "id": 5, "type": "timeseries", "title": "容器重启次数（按 Pod）",
+          "gridPos": {"h": 6, "w": 12, "x": 12, "y": 8},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "legendFormat": "{{namespace}}/{{pod}}",
+            "expr": "sum by (namespace, pod) (kube_pod_container_status_restarts_total)"}]
+        },
+        {
+          "id": 6, "type": "timeseries", "title": "节点磁盘可用 (GB)",
+          "gridPos": {"h": 7, "w": 12, "x": 0, "y": 14},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "decgbytes"}, "overrides": []},
+          "targets": [{"refId": "A", "legendFormat": "{{instance}} {{mountpoint}}",
+            "expr": "node_filesystem_avail_bytes{mountpoint=\"/\",fstype!=\"\"} / 1024 / 1024 / 1024"}]
+        },
+        {
+          "id": 7, "type": "timeseries", "title": "节点网络流入 (MB/s)",
+          "gridPos": {"h": 7, "w": 12, "x": 12, "y": 14},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "legendFormat": "{{instance}}",
+            "expr": "rate(node_network_receive_bytes_total{device=\"ens160\"}[5m]) / 1024 / 1024"}]
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      nodePort: 30300
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.2.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom: {secretKeyRef: {name: grafana-admin, key: admin-user}}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: grafana-admin, key: admin-password}}
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            initialDelaySeconds: 20
+          volumeMounts:
+            - {name: datasource, mountPath: /etc/grafana/provisioning/datasources}
+            - {name: dash-provider, mountPath: /etc/grafana/provisioning/dashboards}
+            - {name: dash-json, mountPath: /var/lib/grafana/dashboards}
+            - {name: data, mountPath: /var/lib/grafana}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+      volumes:
+        - name: datasource
+          configMap: {name: grafana-datasource}
+        - name: dash-provider
+          configMap: {name: grafana-dashboards-provider}
+        - name: dash-json
+          configMap: {name: grafana-dashboard-jeepay}
+        - name: data
+          persistentVolumeClaim: {claimName: grafana-data}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: monitoring
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi

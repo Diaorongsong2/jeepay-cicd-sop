@@ -1,0 +1,147 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui-payment
+  namespace: jeepay
+spec:
+  type: NodePort
+  selector:
+    app: ui-payment
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30226
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui-payment
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ui-payment
+  template:
+    metadata:
+      labels:
+        app: ui-payment
+    spec:
+      containers:
+        - name: ui-payment
+          image: jeepay-ui-cashier:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BACKEND_HOST
+              value: "payment:9216"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui-manager
+  namespace: jeepay
+spec:
+  type: NodePort
+  selector:
+    app: ui-manager
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30227
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui-manager
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ui-manager
+  template:
+    metadata:
+      labels:
+        app: ui-manager
+    spec:
+      containers:
+        - name: ui-manager
+          image: jeepay-ui-manager:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BACKEND_HOST
+              value: "manager:9217"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui-merchant
+  namespace: jeepay
+spec:
+  type: NodePort
+  selector:
+    app: ui-merchant
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30228
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui-merchant
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ui-merchant
+  template:
+    metadata:
+      labels:
+        app: ui-merchant
+    spec:
+      containers:
+        - name: ui-merchant
+          image: jeepay-ui-merchant:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BACKEND_HOST
+              value: "merchant:9218"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}

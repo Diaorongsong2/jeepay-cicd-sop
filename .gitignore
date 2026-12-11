@@ -1,0 +1,21 @@
+# 构建产物
+target/
+dist/
+node_modules/
+
+# 日志与临时文件
+logs/
+*.log
+.DS_Store
+
+# 敏感信息（切勿提交）
+k8s/01-secret.yaml.local
+*.pem
+*.key
+kubeconfig
+.env
+
+# IDE
+.idea/
+.vscode/
+*.iml

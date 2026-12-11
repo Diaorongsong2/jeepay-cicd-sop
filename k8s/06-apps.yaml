@@ -1,0 +1,222 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: jeepay
+spec:
+  selector:
+    app: payment
+  ports:
+    - name: http
+      port: 9216
+      targetPort: 9216
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: payment
+    spec:
+      initContainers:
+        - name: wait-mysql
+          image: mysql:8
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: jeepay-db, key: MYSQL_ROOT_PASSWORD}
+      containers:
+        - name: payment
+          image: jeepay-payment:3.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 9216
+          readinessProbe:
+            tcpSocket:
+              port: 9216
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            tcpSocket:
+              port: 9216
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - name: conf
+              mountPath: /jeepayhomes/service/app/application.yml
+              subPath: application.yml
+            - name: logs
+              mountPath: /jeepayhomes/service/logs
+          resources:
+            requests: {cpu: 200m, memory: 384Mi}
+            limits: {cpu: "1", memory: 768Mi}
+      volumes:
+        - name: conf
+          configMap:
+            name: payment-conf
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manager
+  namespace: jeepay
+spec:
+  selector:
+    app: manager
+  ports:
+    - name: http
+      port: 9217
+      targetPort: 9217
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manager
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manager
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: manager
+    spec:
+      initContainers:
+        - name: wait-mysql
+          image: mysql:8
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: jeepay-db, key: MYSQL_ROOT_PASSWORD}
+      containers:
+        - name: manager
+          image: jeepay-manager:3.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 9217
+          readinessProbe:
+            tcpSocket:
+              port: 9217
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            tcpSocket:
+              port: 9217
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - name: conf
+              mountPath: /jeepayhomes/service/app/application.yml
+              subPath: application.yml
+            - name: logs
+              mountPath: /jeepayhomes/service/logs
+          resources:
+            requests: {cpu: 200m, memory: 384Mi}
+            limits: {cpu: "1", memory: 768Mi}
+      volumes:
+        - name: conf
+          configMap:
+            name: manager-conf
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: merchant
+  namespace: jeepay
+spec:
+  selector:
+    app: merchant
+  ports:
+    - name: http
+      port: 9218
+      targetPort: 9218
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: merchant
+  namespace: jeepay
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: merchant
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: merchant
+    spec:
+      initContainers:
+        - name: wait-mysql
+          image: mysql:8
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-c", "until mysqladmin ping -hmysql -uroot -p\ --silent; do echo waiting mysql; sleep 3; done"]
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: jeepay-db, key: MYSQL_ROOT_PASSWORD}
+      containers:
+        - name: merchant
+          image: jeepay-merchant:3.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 9218
+          readinessProbe:
+            tcpSocket:
+              port: 9218
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            tcpSocket:
+              port: 9218
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - name: conf
+              mountPath: /jeepayhomes/service/app/application.yml
+              subPath: application.yml
+            - name: logs
+              mountPath: /jeepayhomes/service/logs
+          resources:
+            requests: {cpu: 200m, memory: 384Mi}
+            limits: {cpu: "1", memory: 768Mi}
+      volumes:
+        - name: conf
+          configMap:
+            name: merchant-conf
+        - name: logs
+          emptyDir: {}

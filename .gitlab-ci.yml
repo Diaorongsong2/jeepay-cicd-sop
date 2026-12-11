@@ -1,0 +1,130 @@
+# GitLab CI 版流水线（与 Jenkinsfile 等价，按需二选一）
+# 使用 shell 型 Runner（tag: docker-agent），已预装 JDK17 / Maven / Node20 / Docker
+stages:
+  - build
+  - frontend
+  - image
+  - push
+  - deploy
+  - verify
+
+variables:
+  REGISTRY: "192.168.44.30/jeepay"
+  NAMESPACE: "jeepay"
+  TAG: $CI_COMMIT_SHORT_SHA
+  MAVEN_OPTS: "-Dmaven.repo.local=/root/.m2/repository"
+
+.mvn_cache: &mvn_cache
+  cache:
+    key: jeepay-maven
+    paths:
+      - .m2/repository/
+      - jeepay-*/target/
+
+build-backend:
+  stage: build
+  tags: [docker-agent]
+  <<: *mvn_cache
+  script:
+    - mvn -B clean install -DskipTests -Dmaven.test.skip=true
+    - ls -lh jeepay-manager/target/jeepay-manager.jar jeepay-payment/target/jeepay-payment.jar
+  artifacts:
+    expire_in: 2 days
+    paths:
+      - jeepay-manager/target/*.jar
+      - jeepay-merchant/target/*.jar
+      - jeepay-payment/target/*.jar
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(master|develop|feature\/.*|hotfix\/.*)$/'
+
+build-frontend:
+  stage: frontend
+  tags: [docker-agent]
+  needs: [build-backend]
+  script:
+    - cd jeepay-ui
+    - for p in manager merchant cashier; do
+        ( cd jeepay-ui-$p && npm ci --registry=https://registry.npmmirror.com && npm run build );
+      done
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(master|develop)$/'
+
+build-images:
+  stage: image
+  tags: [docker-agent]
+  needs: [build-backend, build-frontend]
+  script:
+    - |
+      for m in manager merchant payment; do
+        docker build --build-arg BASE_IMAGE=eclipse-temurin:17-jre \
+          -t $REGISTRY/jeepay-$m:$TAG -t $REGISTRY/jeepay-$m:latest ./jeepay-$m
+      done
+    - |
+      for p in manager merchant cashier; do
+        docker build --build-arg PLATFORM=$p \
+          -t $REGISTRY/jeepay-ui-$p:$TAG -t $REGISTRY/jeepay-ui-$p:latest ../jeepay-ui
+      done
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(master|develop)$/'
+
+push-images:
+  stage: push
+  tags: [docker-agent]
+  needs: [build-images]
+  script:
+    - echo "$HARBOR_PASSWORD" | docker login $REGISTRY -u "$HARBOR_USER" --password-stdin
+    - |
+      for i in "$REGISTRY/jeepay-manager" "$REGISTRY/jeepay-merchant" "$REGISTRY/jeepay-payment" \
+               "$REGISTRY/jeepay-ui-manager" "$REGISTRY/jeepay-ui-merchant" "$REGISTRY/jeepay-ui-cashier"; do
+        docker push $i:$TAG && docker push $i:latest
+      done
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+
+deploy-k8s:
+  stage: deploy
+  tags: [k8s-master]
+  needs: [push-images]
+  environment:
+    name: production
+  script:
+    - |
+      for m in manager merchant payment; do
+        kubectl -n $NAMESPACE set image deploy/$m $m=$REGISTRY/jeepay-$m:$TAG
+      done
+    - |
+      for p in manager merchant cashier; do
+        kubectl -n $NAMESPACE set image deploy/ui-$p $p=$REGISTRY/jeepay-ui-$p:$TAG
+      done
+    - kubectl -n $NAMESPACE rollout status deploy/manager --timeout=240s
+    - kubectl -n $NAMESPACE rollout status deploy/payment --timeout=240s
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+
+verify:
+  stage: verify
+  tags: [k8s-master]
+  needs: [deploy-k8s]
+  script:
+    - |
+      for p in 30226 30227 30228; do
+        code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 http://192.168.44.26:$p/)
+        echo "端口 $p -> $code"
+        [ "$code" = "200" ] || exit 1
+      done
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+
+rollback:
+  stage: deploy
+  tags: [k8s-master]
+  when: manual
+  script:
+    - |
+      for m in manager merchant payment; do
+        kubectl -n $NAMESPACE rollout undo deploy/$m
+      done
+    - kubectl -n $NAMESPACE get pods
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
